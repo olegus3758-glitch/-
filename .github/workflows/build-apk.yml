@@ -12,8 +12,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unpack ZIP
-        run: unzip -o "*.zip" && perl -i -0pe 's/joinToString\("\n"\)/joinToString("\\n")/g' app/src/main/java/com/scriptwidget/app/EditorActivity.kt
+      - name: Unpack and Patch
+        run: |
+          unzip -o "*.zip"
+          perl -i -0pe 's/joinToString\("\n"\)/joinToString("\\n")/g' app/src/main/java/com/scriptwidget/app/EditorActivity.kt
+          python3 -c '
+          p = "app/src/main/java/com/scriptwidget/app/WidgetEngine.kt"
+          s = open(p).read()
+          s = s.replace("import org.mozilla.javascript.ScriptableObject", "import org.mozilla.javascript.BaseFunction\nimport org.mozilla.javascript.Scriptable\nimport org.mozilla.javascript.ScriptableObject")
+          for a, b in [("__host.log(", "__fnLog("), ("__host.batteryLevel()", "__fnBattery()"), ("__host.isCharging()", "__fnCharging()"), ("__host.deviceModel()", "__fnModel()"), ("__host.formatDate(", "__fnDate("), ("__host.fetchText(", "__fnFetch(")]:
+              s = s.replace(a, b)
+          old = "ScriptableObject.putProperty(scope, \"__host\", RhinoContext.javaToJS(bridge, scope))"
+          new = """fun fn(f: (Array<out Any?>) -> Any?) = object : BaseFunction() { override fun call(c: RhinoContext, sc: Scriptable, t: Scriptable, a: Array<out Any?>): Any? = f(a) }
+                      ScriptableObject.putProperty(scope, "__fnLog", fn { bridge.log(it.firstOrNull()); "" })
+                      ScriptableObject.putProperty(scope, "__fnBattery", fn { bridge.batteryLevel() })
+                      ScriptableObject.putProperty(scope, "__fnCharging", fn { bridge.isCharging() })
+                      ScriptableObject.putProperty(scope, "__fnModel", fn { bridge.deviceModel() })
+                      ScriptableObject.putProperty(scope, "__fnDate", fn { bridge.formatDate(it.firstOrNull()?.toString() ?: "HH:mm") })
+                      ScriptableObject.putProperty(scope, "__fnFetch", fn { bridge.fetchText(it.firstOrNull()?.toString() ?: "") })"""
+          open(p, "w").write(s.replace(old, new))
+          '
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
