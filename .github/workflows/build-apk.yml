@@ -1,4 +1,4 @@
-Build ScriptWidget APK
+name: Build ScriptWidget APK
 
 on:
   push:
